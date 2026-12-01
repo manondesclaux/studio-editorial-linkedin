@@ -208,3 +208,40 @@ def explain(error):
     if hasattr(error, 'status_code'):
         return f'Erreur de l’API Claude ({error.status_code}) : {getattr(error, "message", error)}'
     return str(error)
+
+
+# --- Veille : recherche sur le web de contenus, certifications, analyses et défis adaptés au profil ---
+
+VEILLE = '''Tu es le coach de veille et de progression de la personne décrite dans le contexte (profil, métiers visés, posts, contenus déjà consommés).
+Objectif : l’aider à progresser vers les métiers qu’elle vise, à décrocher un poste, et à nourrir ses posts LinkedIn avec des sources solides.
+Cherche sur le web des propositions récentes et réelles (vérifie que chaque lien existe), en français ou en anglais.
+{focus}
+Propose exactement {n} éléments variés parmi ces types : Podcast, Article, Vidéo, Livre, Certification, Analyse à faire (un site ou un parcours client à documenter), Défi (un exercice concret de la semaine).
+Évite les contenus qu’elle a déjà consommés. Pour une certification, indique l’organisme, le coût s’il est public et le temps estimé.
+Réponds uniquement avec un bloc ```json contenant une liste d’objets :
+{{"type": "...", "titre": "...", "auteur": "auteur, émission ou organisme", "lien": "https://... ou vide pour un défi", "pourquoi": "en une phrase, en quoi cela sert son objectif", "angle_post": "l’idée de post LinkedIn qu’elle pourra en tirer", "effort": "temps estimé", "metier": "le métier visé que cela renforce"}}'''
+
+
+def recommend(context, focus='', n=6, model='claude-opus-5-5', api_key=None):
+    """Recherche web (outil serveur web_search) puis liste structurée de propositions."""
+    import anthropic
+    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+    messages = [{'role': 'user', 'content': VEILLE.format(focus=('Priorité demandée : ' + focus) if focus.strip() else '', n=n)}]
+    system = [{'type': 'text', 'text': '# Contexte du studio\n\n' + context}]
+    for _ in range(4):  # l’outil de recherche peut mettre la réponse en pause : on la relance
+        with client.messages.stream(model=model, max_tokens=16000, system=system, messages=messages,
+                                    tools=[{'type': 'web_search_20260209', 'name': 'web_search', 'max_uses': 6}],
+                                    output_config={'effort': 'medium'}) as s:
+            final = s.get_final_message()
+        if final.stop_reason == 'pause_turn':
+            messages.append({'role': 'assistant', 'content': final.content})
+            continue
+        break
+    if final.stop_reason == 'refusal':
+        raise RuntimeError('La demande a été refusée par les filtres de sécurité. Reformulez la priorité.')
+    text = ''.join(b.text for b in final.content if b.type == 'text')
+    m = re.search(r'```json\s*(.*?)```', text, flags=re.S) or re.search(r'(\[\s*\{.*\}\s*\])', text, flags=re.S)
+    if not m:
+        raise RuntimeError('Réponse inattendue de Claude : réessayez.')
+    items = json.loads(m.group(1))
+    return [i for i in items if isinstance(i, dict) and i.get('titre')]

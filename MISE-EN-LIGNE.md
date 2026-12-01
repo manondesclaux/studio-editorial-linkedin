@@ -99,3 +99,7 @@ Sans le raccourci, l’onglet **Contenus consommés → Ajouter depuis un lien**
 ## Mettre à jour l’application en ligne
 
 Chaque envoi sur la branche `main` du dépôt GitHub met à jour l’application en ligne automatiquement en une à deux minutes.
+
+## Éviter la mise en pause de la base
+
+L’offre gratuite de Supabase met le projet en pause après 7 jours sans activité. Le studio affiche alors des erreurs, et il faut cliquer sur **Resume project** dans Supabase. Pour l’éviter, la tâche GitHub `Garder la base active` (`.github/workflows/garder-base-active.yml`) envoie une requête légère le lundi et le jeudi. Pour l’activer : GitHub → votre dépôt → **Settings → Secrets and variables → Actions → New repository secret**, nom `DATABASE_URL`, valeur : la même adresse que dans `secrets.toml`. GitHub suspend les tâches programmées d’un dépôt sans aucun envoi pendant 60 jours : un clic sur **Enable workflow** les relance.

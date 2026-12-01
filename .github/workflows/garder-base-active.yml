@@ -1,0 +1,25 @@
+# Garde la base Supabase active : l'offre gratuite met en pause un projet sans activité pendant 7 jours.
+# Ajoutez le secret DATABASE_URL dans GitHub → Settings → Secrets and variables → Actions.
+# Sans ce secret, la tâche ne fait rien.
+name: Garder la base active
+
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"   # lundi et jeudi, 6 h 17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Requête légère vers la base
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "Secret DATABASE_URL absent : rien à faire."; exit 0; fi
+          pip install --quiet "psycopg[binary]>=3.2,<4"
+          python -c "import os, psycopg; c = psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=20); print('Base active :', c.execute('select 1').fetchone()[0]); c.close()"

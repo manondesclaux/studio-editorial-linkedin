@@ -18,7 +18,7 @@ from html import unescape
 from urllib.parse import quote, urlparse
 import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from PIL import Image
 
@@ -587,3 +587,68 @@ def add_shared_link(url):
     if known:
         return known, True
     return save_item('contents', content_from_url(url)), False
+
+
+# --- Stratégie de publication : cadence, replanification et alternance des sujets ---
+
+DAY_NAMES = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
+DEFAULT_STRATEGY = dict(days=[1, 3], time='08:30', auto=True)
+
+
+def strategy():
+    return dict(DEFAULT_STRATEGY, **(get_meta('strategy') or {}))
+
+
+def save_strategy(data):
+    set_meta('strategy', dict(strategy(), **data))
+
+
+def _slots(start, days, n):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() in days:
+            out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
+
+
+def _alternate(queue):
+    """Réordonne la file pour éviter deux posts du même pilier d’affilée, en restant proche de l’ordre initial."""
+    rest, out = list(queue), []
+    while rest:
+        last = out[-1]['pillar'] if out else None
+        pick = next((p for p in rest[:4] if p['pillar'] != last), rest[0])
+        rest.remove(pick)
+        out.append(pick)
+    return out
+
+
+def plan_queue(today, days=None, time_=None, alternate=True):
+    """Propose un planning à partir d’aujourd’hui pour toutes les publications non publiées et datées.
+    Renvoie [(publication, nouvelle_date)] sans rien enregistrer."""
+    st = strategy()
+    days = sorted(days if days is not None else st['days']) or [1, 3]
+    queue = sorted([p for p in posts() if p.get('date') and p['status'] != 'Publié'], key=lambda p: (p['date'], p.get('time', ''), p['id']))
+    if alternate:
+        queue = _alternate(queue)
+    return list(zip(queue, _slots(today, days, len(queue))))
+
+
+def apply_plan(plan, time_=None):
+    for p, day in plan:
+        if p.get('date') != day or (time_ and p.get('time') != time_):
+            save(dict(p, date=day, time=time_ or p.get('time') or '08:30'))
+
+
+def reschedule_overdue(today):
+    """Si des publications non publiées ont une date passée, toute la file glisse à partir d’aujourd’hui,
+    dans l’ordre et en alternant les sujets. Ne fait rien s’il n’y a aucun retard."""
+    st = strategy()
+    if not st.get('auto', True):
+        return 0
+    late = [p for p in posts() if p.get('date') and p['date'] < today.isoformat() and p['status'] != 'Publié']
+    if not late:
+        return 0
+    plan = plan_queue(today, st['days'])
+    apply_plan(plan, st['time'])
+    return len(late)

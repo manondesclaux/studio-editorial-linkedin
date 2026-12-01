@@ -79,14 +79,21 @@ MENU=[('','Accueil',['Vue d’ensemble']),
       ('Écrire','Idées',['Idées de posts']),
       ('Écrire','Publications',['Publications','Nouvelle publication']),
       ('Écrire','Assistant IA',['Assistant LinkedIn']),
-      ('Planifier','Calendrier',['Calendrier']),
-      ('S’inspirer','Inspirations',['Contenus consommés','GitHub','Benchmark international','Sujets & stratégie']),
+      ('Planifier','Planning',['Calendrier','Stratégie']),
+      ('S’inspirer','Inspirations',['Veille IA','Contenus consommés','GitHub','Benchmark international','Sujets & stratégie']),
       ('Mesurer','Statistiques',['Impact LinkedIn','Mon compte LinkedIn']),
       ('','⚙ Réglages',['Personnalisation','Sauvegardes'])]
-TABS={'Contenus consommés':'Contenus','GitHub':'GitHub','Benchmark international':'Benchmark','Sujets & stratégie':'Sujets & stratégie','Impact LinkedIn':'Impact des posts','Mon compte LinkedIn':'Compte LinkedIn','Personnalisation':'Profil','Sauvegardes':'Sauvegardes'}
-PAGES=['Vue d’ensemble','Personnalisation','Mon compte LinkedIn','Calendrier','Publications','Nouvelle publication','Assistant LinkedIn','Idées de posts','Contenus consommés','GitHub','Impact LinkedIn','Benchmark international','Sujets & stratégie','Sauvegardes']
+TABS={'Calendrier':'Calendrier','Stratégie':'Stratégie','Veille IA':'Veille IA','Contenus consommés':'Contenus','GitHub':'GitHub','Benchmark international':'Benchmark','Sujets & stratégie':'Sujets & stratégie','Impact LinkedIn':'Impact des posts','Mon compte LinkedIn':'Compte LinkedIn','Personnalisation':'Profil','Sauvegardes':'Sauvegardes'}
+ROLE_TOPICS={'owner':('Product Owner',['backlog','critère','user story','sprint','priorit','discovery','ticket']),
+    'product manager':('Product Manager',['stratégie','métrique','roadmap','utilisateur','décision','problème','hypothèse']),
+    'marketing':('Product Marketing Manager',['positionnement','lancement','message','persona','concurren','marketing','audience']),
+    'business dev':('Business developer',['client','prospect','vente','panier','négoci','partenariat','conversion']),
+    'projet':('Chef·fe de projet digital / IT',['planning','jalon','parties prenantes','risque','délai','budget','livraison']),
+    'builder':('Product builder',['construit','prototype','ia','code','outil','application','mvp']),
+    'analyst':('Business analyst',['données','analyse','besoin','processus','kpi','modèle','segment'])}
+PAGES=['Vue d’ensemble','Personnalisation','Mon compte LinkedIn','Calendrier','Publications','Nouvelle publication','Assistant LinkedIn','Idées de posts','Contenus consommés','GitHub','Impact LinkedIn','Benchmark international','Sujets & stratégie','Sauvegardes','Stratégie','Veille IA']
 SUGGESTIONS=dict(
-    metiers=['Product Owner','Product Manager','Product builder','Business analyst','Chef de projet IT','UX designer','Data analyst','Consultant','Entrepreneur','Freelance','Développeur','Marketing','Recruteur'],
+    metiers=['Product Owner','Product Manager','Product Marketing Manager','Business developer','Product builder','Business analyst','Chef de projet IT','Cheffe de projet digital','UX designer','Data analyst','Consultant','Entrepreneur','Freelance','Développeur','Marketing','Recruteur'],
     interests=['Produit','IA','Design','Data','Entrepreneuriat','Management','Tech','Marketing','Écologie','Sport','Voyage','Lecture'],
     skills_pro=['Discovery','Priorisation','Gestion de projet','Analyse de données','UX','Prototypage','Facilitation','Négociation','Rédaction','SQL','Python','Figma'],
     skills_perso=['Écoute','Curiosité','Rigueur','Créativité','Pédagogie','Autonomie','Esprit d’équipe','Adaptabilité','Leadership','Persévérance'])
@@ -158,6 +165,8 @@ if st.query_params.get('ajout'):
     except ValueError as e: st.session_state['notice']=str(e)
     goto('Contenus consommés')
 
+_moved=db.reschedule_overdue(TODAY)
+if _moved: st.session_state['notice']=f'{_moved} publication(s) non publiée(s) avaient une date passée : le planning a été décalé à partir d’aujourd’hui, en alternant les sujets.'
 all_posts=db.posts(); research=db.research(); profile=db.profile(); li_auth=db.get_meta('linkedin_auth')
 db.apply_profile(profile)
 ideas=db.items('ideas'); contents=db.items('contents'); li_stats=db.items('linkedin')
@@ -354,7 +363,7 @@ elif page in ['Publications','Nouvelle publication']:
             if right.button('Dupliquer pour une autre publication'):
                 clone=db.new_post(p['title']+' · copie',p['body'],p['sources'],p['platform']); clone.update(hooks=p['hooks'],visual=p['visual'],pillar=p['pillar'],angle=p['angle'])
                 st.session_state['draft']=clone;goto('Nouvelle publication')
-        body_key='body-'+p['id']
+        body_key='body-'+p['id']+'-'+re.sub(r'\W','',p.get('updated_at',''))[-12:]
         if body_key not in st.session_state: st.session_state[body_key]=p['body']
         with st.container(border=True):
             st.markdown('**Texte de la publication**')
@@ -684,6 +693,84 @@ elif page=='Idées de posts':
             elif c1.button('Transformer en publication',key='to-post-'+idea['id'],type='primary'): idea_to_post(idea)
             if c2.button('Supprimer cette idée',key='del-'+idea['id']):
                 db.delete_item('ideas',idea['id']);st.session_state['notice']='Idée supprimée.';st.rerun()
+
+elif page=='Stratégie':
+    strat=db.strategy()
+    st.write('Votre stratégie LinkedIn à partir d’aujourd’hui : une cadence tenable, des sujets qui alternent, et chaque métier visé couvert par vos posts.')
+    with st.expander('Cadence et règles de planification',expanded=False):
+        with st.form('strategy'):
+            days=st.multiselect('Jours de publication',range(7),default=strat['days'],format_func=lambda d:db.DAY_NAMES[d])
+            hour=st.time_input('Heure de publication (Paris)',time.fromisoformat(strat['time']))
+            auto=st.checkbox('Décaler automatiquement les posts non publiés dont la date est passée',strat.get('auto',True))
+            if st.form_submit_button('Enregistrer la cadence',type='primary'):
+                if not days: st.error('Choisissez au moins un jour.')
+                else: db.save_strategy(dict(days=sorted(days),time=hour.strftime('%H:%M'),auto=auto)); st.session_state['notice']='Cadence enregistrée.'; st.rerun()
+        st.caption('Repère : deux à trois posts par semaine suffisent pour gagner en visibilité, à condition de tenir le rythme.')
+    upcoming=[p for p in all_posts if p.get('date') and p['date']>=TODAY.isoformat() and p['status']!='Publié']
+    horizon=(TODAY+timedelta(weeks=8)).isoformat(); window=[p for p in upcoming if p['date']<=horizon]
+    c1,c2,c3,c4=st.columns(4)
+    c1.metric('Posts planifiés',len(upcoming)); c2.metric('Dans les 8 semaines',len(window))
+    c3.metric('Prêts à publier',sum(p['status'] in ('Texte prêt','Prêt') for p in window)); c4.metric('Cadence',f"{len(strat['days'])} / semaine")
+    st.subheader('Vos métiers visés : sont-ils couverts ?')
+    targets=[]
+    for m in profile.get('metiers',[]) or []:
+        key=next((k for k in ROLE_TOPICS if k in m.casefold()),None)
+        if key and ROLE_TOPICS[key] not in targets: targets.append(ROLE_TOPICS[key])
+    if not targets: st.info('Indiquez vos métiers visés dans Réglages → Profil.')
+    cols=st.columns(min(4,len(targets)) or 1)
+    for i,(role,words) in enumerate(targets):
+        n=sum(any(w in p['body'].casefold() for w in words) for p in window)
+        cols[i%len(cols)].metric(role,f'{n} post(s)','à renforcer' if n<2 else 'couvert',delta_color='inverse' if n<2 else 'normal',help='Posts des 8 prochaines semaines qui parlent de : '+', '.join(words))
+    weak=[r for r,w in targets if sum(any(x in p['body'].casefold() for x in w) for p in window)<2]
+    if weak: st.caption('À renforcer : '+', '.join(weak)+'. Demandez des idées dans Inspirations → Veille IA, ou notez une idée ciblée dans Idées.')
+    st.subheader('Alternance des sujets')
+    shares={row[0]:row[2] for row in research.get('piliers',[])}
+    rows=[]
+    for k,name in db.PILLARS.items():
+        n=sum(p['pillar']==k for p in window)
+        rows.append({'Pilier':name,'Posts (8 sem.)':n,'Part prévue':f"{100*n/len(window):.0f} %" if window else '–','Cible':f"{100*shares[k]:.0f} %" if k in shares else '–'})
+    st.dataframe(rows,hide_index=True,width='stretch')
+    repeats=[(a,b) for a,b in zip(window,window[1:]) if a['pillar']==b['pillar']]
+    st.caption(f"{len(repeats)} enchaînement(s) de deux posts du même pilier dans les 8 prochaines semaines." if repeats else 'Aucun enchaînement de deux posts du même pilier : l’alternance est respectée.')
+    st.subheader('Réorganiser le planning')
+    st.write('Toutes les publications non publiées sont replacées à partir d’aujourd’hui sur vos jours de publication, dans l’ordre, en évitant deux posts du même pilier d’affilée.')
+    plan=db.plan_queue(TODAY)
+    changes=[(p,d) for p,d in plan if p['date']!=d]
+    preview=[{'Nouvelle date':f"{db.DAY_NAMES[date.fromisoformat(d).weekday()]} {date.fromisoformat(d).strftime('%d/%m/%Y')}",'Ancienne date':p['date'],'Publication':p['title'],'Pilier':db.PILLARS.get(p['pillar'],p['pillar']),'Statut':p['status']} for p,d in plan[:16]]
+    st.dataframe(preview,hide_index=True,width='stretch')
+    st.caption(f'{len(changes)} publication(s) changeraient de date sur {len(plan)}. Aperçu des 16 premières.')
+    if st.button('Appliquer ce planning',type='primary',disabled=not changes):
+        db.apply_plan(plan,strat['time']); st.session_state['notice']=f'Planning réorganisé : {len(changes)} publication(s) déplacée(s).'; st.rerun()
+
+elif page=='Veille IA':
+    st.write('Claude cherche sur le web des podcasts, articles, vidéos, livres, certifications, analyses à faire et défis, choisis pour vos métiers visés et pour nourrir vos posts. Il tient compte de votre profil et de ce que vous avez déjà consommé.')
+    c1,c2=st.columns([3,1])
+    focus=c1.text_input('Une priorité ? (facultatif)',placeholder='Ex. : product marketing, certifications reconnues, IA appliquée au produit…',key='veille-focus')
+    n=c2.selectbox('Propositions',[4,6,8],index=1)
+    if not ai_ready(): st.info('Ajoutez votre clé API Anthropic dans Assistant IA → Connexion à l’IA (ou ANTHROPIC_API_KEY dans les secrets).')
+    if st.button('🔎 Me proposer des contenus et des défis',type='primary',disabled=not ai_ready()):
+        consumed='\n'.join(f"- {c['kind']} : {c['title']} ({c['author']})" for c in contents)
+        try:
+            with st.spinner('Claude cherche sur le web… (une à deux minutes)'):
+                st.session_state['veille']=ai.recommend(build_context('li-plan','## Contenus déjà consommés\n'+(consumed or 'Aucun.')),focus,n,st.session_state.get('ai-model','claude-opus-5-5'),st.session_state.get('anthropic_key') or None)
+        except Exception as e: st.error(ai.explain(e))
+    kinds={'Podcast':'Podcast','Article':'Article','Vidéo':'Vidéo','Livre':'Livre','Certification':'Formation'}
+    for i,r in enumerate(st.session_state.get('veille',[])):
+        with st.container(border=True):
+            st.markdown(f"**{r.get('type','')} · {escape(r.get('titre',''))}**"+(f" · {escape(r.get('auteur',''))}" if r.get('auteur') else ''))
+            if r.get('lien'): st.markdown(f"[Ouvrir la source]({r['lien']})")
+            st.write(r.get('pourquoi',''))
+            st.caption(' · '.join(x for x in [('Idée de post : '+r['angle_post']) if r.get('angle_post') else '',r.get('effort',''),r.get('metier','')] if x))
+            a,b=st.columns(2)
+            if a.button('Ajouter à ma liste à consommer',key=f'veille-add-{i}',disabled=not r.get('lien') or r.get('type') in ('Défi','Analyse à faire')):
+                try:
+                    db.save_item('contents',dict(db.new_content(kinds.get(r.get('type'),'Article')),title=r['titre'],author=r.get('auteur',''),url=r['lien'],takeaways='',tags='à consommer',quote=r.get('angle_post','')))
+                    st.session_state['notice']='Ajouté à Inspirations → Contenus, avec le mot-clé « à consommer ».'; st.rerun()
+                except ValueError as e: st.error(str(e))
+            if b.button('En faire une idée de post',key=f'veille-idea-{i}'):
+                db.save_item('ideas',db.new_idea(r.get('angle_post') or r['titre'],f"{r.get('type','')} : {r['titre']} ({r.get('auteur','')})\nPourquoi : {r.get('pourquoi','')}\nÀ faire avant d’écrire : consommer ou réaliser, puis noter ce que j’en retiens.",source='Veille IA',url=r.get('lien','')))
+                st.session_state['notice']='Idée créée dans Idées.'; st.rerun()
+    if st.session_state.get('veille'): st.caption('Vérifiez chaque lien avant de citer une source : la recherche est faite par Claude et peut se tromper.')
 
 elif page=='Contenus consommés':
     st.write('Podcasts, lectures, vidéos… Gardez ce que vous en retenez pour y puiser des idées de posts, avec la source à citer.')
